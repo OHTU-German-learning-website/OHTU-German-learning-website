@@ -1,9 +1,41 @@
+.ql-toolbar.ql-snow {
+  width: 60rem;
+}
+
 .section-link-toolbar {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
   padding: 0 0.2rem;
+}
+
+
+/* Remove background color from formatting spans that appear with shapes */
+.ql-editor span[style*="background-color"] {
+  background-color: transparent !important;
+}
+
+/* Hide resize module handles for interactive shapes */
+.ql-editor .ql-interactive-shape {
+  position: relative;
+}
+
+.ql-editor .ql-interactive-shape::before,
+.ql-editor .ql-interactive-shape::after {
+  display: none !important;
+  content: none !important;
+}
+
+/* Prevent resize module from adding handles to interactive shapes */
+.ql-editor .ql-interactive-shape .ql-resize-handle,
+.ql-resize-module .ql-interactive-shape {
+  pointer-events: none;
+  display: none !important;
+}
+
+.ql-editor .ql-interactive-shape img {
+  pointer-events: none;
 }
 
 .section-link-button {
@@ -86,7 +118,7 @@
   gap: 0.5rem;
 }
 
-.section-link-dialog .section-link-actions > button {
+.section-link-dialog .section-link-actions>button {
   position: static;
   display: inline-flex;
   flex: 0 0 auto;
@@ -106,26 +138,26 @@
   white-space: nowrap;
 }
 
-.section-link-dialog .section-link-actions > .section-link-insert {
+.section-link-dialog .section-link-actions>.section-link-insert {
   border-color: #1668c7;
   background: #1668c7;
   color: #fff;
 }
 
-.section-link-dialog .section-link-actions > button:hover,
-.section-link-dialog .section-link-actions > button:focus-visible {
+.section-link-dialog .section-link-actions>button:hover,
+.section-link-dialog .section-link-actions>button:focus-visible {
   border-color: #0e4f9b;
   background: #0e4f9b;
   color: #fff;
 }
 
-.section-link-dialog .section-link-actions > button:disabled {
+.section-link-dialog .section-link-actions>button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
 
-.section-link-dialog .section-link-actions > button:first-child:hover,
-.section-link-dialog .section-link-actions > button:first-child:focus-visible {
+.section-link-dialog .section-link-actions>button:first-child:hover,
+.section-link-dialog .section-link-actions>button:first-child:focus-visible {
   border-color: #666;
   background: #eee;
   color: #222;

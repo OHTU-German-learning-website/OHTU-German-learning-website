@@ -5,6 +5,7 @@ import {
   GlossaryParagraph,
   GlossaryListItem,
 } from "@/components/ui/glossary/GlossaryText";
+import InteractiveShapeDisplay from "@/components/ui/interactive-shape/InteractiveShapeDisplay";
 import { BASE_PATH, withBasePath } from "@/shared/utils/basePath";
 import { getSectionAnchors } from "@/shared/utils/sectionAnchors";
 
@@ -164,6 +165,51 @@ export default function RenderHTML({ data, disableGlossary = false }) {
         .filter(Boolean)
         .join(" ");
       return <span {...safeAttribs}>{children}</span>; // This replacement logic should maybe use <Anchor> if it exists
+    },
+
+    div: (attributes, children) => {
+      // Handle interactive shapes
+      if (attributes.className?.includes("ql-interactive-shape")) {
+        const shapeData = {
+          shape: attributes["data-shape"],
+          link: attributes["data-link"],
+          text: attributes["data-text"],
+          imageUrl: attributes["data-image-url"],
+          position: attributes["data-position"] || "inline",
+          width: parseInt(attributes["data-width"], 10) || 150,
+          height: parseInt(attributes["data-height"], 10) || 150,
+          styling: attributes["data-styling"]
+            ? JSON.parse(attributes["data-styling"])
+            : {},
+          offsetX: parseInt(attributes["data-offset-x"], 10) || 0,
+          offsetY: parseInt(attributes["data-offset-y"], 10) || 0,
+        };
+        return <InteractiveShapeDisplay key={attributes.id} {...shapeData} />;
+      }
+      // Default div rendering
+      const safeAttribs = { ...attributes };
+      // Convert style string to object if present
+      if (safeAttribs.style && typeof safeAttribs.style === "string") {
+        const styleObj = {};
+        safeAttribs.style.split(";").forEach((style) => {
+          if (style.trim()) {
+            const [key, value] = style.split(":");
+            if (key && value) {
+              const camelKey = key
+                .trim()
+                .split("-")
+                .reduce((acc, word, i) =>
+                  i === 0
+                    ? word
+                    : acc + word.charAt(0).toUpperCase() + word.slice(1)
+                );
+              styleObj[camelKey] = value.trim();
+            }
+          }
+        });
+        safeAttribs.style = styleObj;
+      }
+      return <div {...safeAttribs}>{children}</div>;
     },
   };
 
