@@ -5,7 +5,7 @@ import {
   GlossaryParagraph,
   GlossaryListItem,
 } from "@/components/ui/glossary/GlossaryText";
-import InteractiveShapeDisplay from "@/components/ui/interactive-shape/InteractiveShapeDisplay";
+import InteractiveShapeDisplay from "@/components/ui/interactive-shape/InteractiveShapeDisplay.jsx";
 import { BASE_PATH, withBasePath } from "@/shared/utils/basePath";
 import { getSectionAnchors } from "@/shared/utils/sectionAnchors";
 
