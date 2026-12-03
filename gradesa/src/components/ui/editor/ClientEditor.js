@@ -1,8 +1,9 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import "quill/dist/quill.snow.css";
 import "quill-table-better/dist/quill-table-better.css";
 import "quill-resize-module/dist/resize.css";
 import "./editor.css";
+import InteractiveShapeModal from "./InteractiveShapeModal";
 import {
   createSectionBookmarkId,
   getSectionAnchors,
@@ -131,12 +132,41 @@ function applyTableAutoContrast(quill) {
 }
 
 function setHtmlContent(quill, html) {
+  console.log(
+    "[DEBUG setHtmlContent] Starting with HTML length:",
+    html?.length
+  );
   const content = normalizeEditorHtml(String(html || ""));
+  console.log(
+    "[DEBUG setHtmlContent] Normalized content length:",
+    content?.length
+  );
+  if (content.includes("ql-interactive-shape")) {
+    const match = content.match(/data-offset-x="([^"]+)"/g);
+    console.log("[DEBUG setHtmlContent] Found shapes with offsets:", match);
+  }
   quill.setContents([], "silent");
   if (!content) {
     return;
   }
   quill.clipboard.dangerouslyPasteHTML(0, content, "api");
+  if (content.includes("ql-interactive-shape")) {
+    // Re-apply transforms after pasting to ensure offsets from data attributes are rendered
+    setTimeout(() => {
+      const shapes = quill.root.querySelectorAll(".ql-interactive-shape");
+      shapes.forEach((shape) => {
+        const offsetX = parseInt(shape.getAttribute("data-offset-x")) || 0;
+        const offsetY = parseInt(shape.getAttribute("data-offset-y")) || 0;
+        if (offsetX !== 0 || offsetY !== 0) {
+          shape.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+          console.log("[DEBUG setHtmlContent] Reapplied transform:", {
+            offsetX,
+            offsetY,
+          });
+        }
+      });
+    }, 0);
+  }
 }
 
 function isNodeEffectivelyEmptyText(node) {
@@ -169,6 +199,11 @@ function normalizeEditorHtml(rawHtml) {
   }
 
   if (typeof document === "undefined") {
+    return html;
+  }
+
+  // Don't normalize if content contains interactive shapes - keep them as-is
+  if (html.includes("ql-interactive-shape")) {
     return html;
   }
 
@@ -238,6 +273,8 @@ const ClientEditor = (props) => {
   const quillRef = useRef(null);
   const lastUserHtmlRef = useRef("");
   const defaultContentRef = useRef(props.defaultContent);
+  const [showInteractiveShapeModal, setShowInteractiveShapeModal] =
+    useState(false);
   defaultContentRef.current = props.defaultContent;
   useEffect(() => {
     updateEditorContentRef.current = props.updateEditorContent;
@@ -247,6 +284,9 @@ const ClientEditor = (props) => {
     let quill;
     let tableFormObserver;
     let detachRepositionListeners;
+    let shapePositionObserver;
+    let dragMouseMoveHandler;
+    let dragMouseUpHandler;
     let lastTableMenuRect = null;
     let rafRepositionId = null;
 
@@ -526,6 +566,206 @@ const ClientEditor = (props) => {
           };
         }
       }
+
+      class InteractiveShape extends QuillEmbed {
+        static blotName = "interactive-shape";
+        static tagName = "div";
+        static className = "ql-interactive-shape";
+
+        static create(value) {
+          const node = super.create();
+          node.className = "ql-interactive-shape";
+          node.setAttribute("contenteditable", "false");
+          node.setAttribute("data-shape", value.shape);
+          node.setAttribute("data-link", value.link);
+          node.setAttribute("data-text", value.text || "");
+          node.setAttribute("data-image-url", value.imageUrl || "");
+          node.setAttribute("data-position", value.position || "inline");
+          node.setAttribute("data-width", value.width);
+          node.setAttribute("data-height", value.height);
+          node.setAttribute("data-styling", JSON.stringify(value.styling));
+          node.setAttribute("data-offset-x", value.offsetX || "0");
+          node.setAttribute("data-offset-y", value.offsetY || "0");
+
+          node.style.width = `${value.width}px`;
+          node.style.height = `${value.height}px`;
+          node.style.backgroundColor = value.styling.backgroundColor;
+          node.style.borderColor = value.styling.borderColor;
+          node.style.borderWidth = `${value.styling.borderWidth}px`;
+          node.style.borderStyle = "solid";
+          node.style.cursor = "move";
+          node.style.display = "inline-flex";
+          node.style.alignItems = "center";
+          node.style.justifyContent = "center";
+          node.style.position = "relative";
+          node.style.overflow = "hidden";
+          node.style.marginRight = "8px";
+          node.style.marginBottom = "4px";
+
+          // Apply saved offset as transform
+          const offsetX = value.offsetX || 0;
+          const offsetY = value.offsetY || 0;
+          if (offsetX !== 0 || offsetY !== 0) {
+            node.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+            console.log("[DEBUG] Created shape with offset:", {
+              offsetX,
+              offsetY,
+            });
+          }
+
+          if (value.shape === "circle") {
+            node.style.borderRadius = "50%";
+          } else if (value.shape === "hexagon") {
+            node.style.clipPath =
+              "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
+          }
+
+          if (value.imageUrl) {
+            const img = document.createElement("img");
+            img.src = value.imageUrl;
+            img.style.position = "absolute";
+            img.style.top = "0";
+            img.style.left = "0";
+            img.style.width = "100%";
+            img.style.height = "100%";
+            img.style.objectFit = "cover";
+            img.style.objectPosition = "center";
+            if (value.shape === "circle") {
+              img.style.clipPath = "circle(50%)";
+            } else if (value.shape === "hexagon") {
+              img.style.clipPath =
+                "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
+            }
+            node.appendChild(img);
+          }
+
+          if (value.text) {
+            const textSpan = document.createElement("span");
+            textSpan.style.position = "relative";
+            textSpan.style.zIndex = "1";
+            textSpan.style.color = value.styling.textColor;
+            textSpan.style.fontSize = `${value.styling.fontSize}px`;
+            textSpan.style.fontWeight = value.styling.fontWeight;
+            textSpan.style.textAlign = "center";
+            textSpan.style.padding = "12px";
+            textSpan.style.pointerEvents = "none";
+            textSpan.textContent = value.text;
+            node.appendChild(textSpan);
+          }
+
+          // Clean up any unwanted text nodes that Quill might add
+          Array.from(node.childNodes).forEach((child) => {
+            if (
+              child.nodeType === Node.TEXT_NODE &&
+              !child.textContent.trim()
+            ) {
+              node.removeChild(child);
+            }
+          });
+
+          // Add drag functionality - only for editor context
+          node.setAttribute("data-dragging", "false");
+          node.setAttribute("data-drag-start-x", "0");
+          node.setAttribute("data-drag-start-y", "0");
+
+          node.addEventListener("mousedown", (e) => {
+            // Only drag on left click, not on resize handles
+            if (e.button !== 0) return;
+            if (e.target !== node && e.target.closest("img")) return;
+
+            node.setAttribute("data-dragging", "true");
+            node.setAttribute("data-drag-start-x", String(e.clientX));
+            node.setAttribute("data-drag-start-y", String(e.clientY));
+
+            node.style.opacity = "0.8";
+            e.preventDefault();
+          });
+
+          // Track transform changes to debug the jumping issue
+          const shapeObserver = new MutationObserver((mutations) => {
+            mutations.forEach((mutation) => {
+              if (
+                mutation.type === "attributes" &&
+                mutation.attributeName === "data-offset-x"
+              ) {
+                const offsetX =
+                  parseInt(node.getAttribute("data-offset-x")) || 0;
+                const offsetY =
+                  parseInt(node.getAttribute("data-offset-y")) || 0;
+                console.log(
+                  `[DEBUG] Offset attributes changed: data-offset-x=${offsetX}, data-offset-y=${offsetY}`
+                );
+                // Immediately reapply transform when offset attributes change
+                if (offsetX !== 0 || offsetY !== 0) {
+                  node.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+                  console.log("[DEBUG] Reapplied transform:", {
+                    offsetX,
+                    offsetY,
+                  });
+                }
+              }
+            });
+          });
+
+          shapeObserver.observe(node, {
+            attributes: true,
+            attributeFilter: ["data-offset-x", "data-offset-y"],
+            subtree: false,
+          });
+
+          // Ensure transform is ALWAYS applied from data attributes when hovering
+          node.addEventListener("mouseenter", (e) => {
+            console.log("[DEBUG] MOUSEENTER fired on shape element");
+            const offsetX = parseInt(node.getAttribute("data-offset-x")) || 0;
+            const offsetY = parseInt(node.getAttribute("data-offset-y")) || 0;
+            const currentTransform = node.style.transform;
+
+            console.log("[DEBUG MOUSEENTER]", {
+              currentTransform,
+              offsetX,
+              offsetY,
+            });
+
+            // Force reapply
+            if (offsetX !== 0 || offsetY !== 0) {
+              node.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+              console.log("[DEBUG] Reapplied transform on mouseenter");
+            }
+          });
+
+          // Also track when the element is about to be clicked
+          node.addEventListener("click", (e) => {
+            console.log(
+              "[DEBUG] CLICK on shape, offsetX=",
+              node.getAttribute("data-offset-x"),
+              "offsetY=",
+              node.getAttribute("data-offset-y")
+            );
+            console.log(
+              "[DEBUG] Transform before click:",
+              node.style.transform
+            );
+          });
+
+          return node;
+        }
+
+        static value(node) {
+          return {
+            shape: node.getAttribute("data-shape"),
+            link: node.getAttribute("data-link"),
+            text: node.getAttribute("data-text"),
+            imageUrl: node.getAttribute("data-image-url"),
+            position: node.getAttribute("data-position"),
+            width: parseInt(node.getAttribute("data-width")),
+            height: parseInt(node.getAttribute("data-height")),
+            styling: JSON.parse(node.getAttribute("data-styling")),
+            offsetX: parseInt(node.getAttribute("data-offset-x")) || 0,
+            offsetY: parseInt(node.getAttribute("data-offset-y")) || 0,
+          };
+        }
+      }
+
       let QuillResize = null;
 
       try {
@@ -544,6 +784,7 @@ const ClientEditor = (props) => {
       );
       Quill.register("formats/link", SectionLink, true);
       Quill.register(SectionBookmark, true);
+      Quill.register(InteractiveShape, true);
       if (QuillResize) {
         Quill.register("modules/resize", QuillResize, true);
       }
@@ -591,6 +832,11 @@ const ClientEditor = (props) => {
               lastUserHtmlRef.current = html;
               updateEditorContentRef.current?.(html);
             },
+            handleStyles: {
+              image: {},
+            },
+            // Exclude interactive shapes from being resizable
+            handleTarget: "img:not([data-shape])",
           };
         }
 
@@ -602,6 +848,7 @@ const ClientEditor = (props) => {
           },
         });
         const toolbar = quill.getModule("toolbar").container;
+
         const sectionLinkToolbar = document.createElement("span");
         sectionLinkToolbar.className = "section-link-toolbar";
         const sectionLinkButton = document.createElement("button");
@@ -699,6 +946,25 @@ const ClientEditor = (props) => {
         );
         sectionLinkToolbar.append(bookmarkButton, bookmarkDialog);
         toolbar.appendChild(sectionLinkToolbar);
+
+        // Interactive Shape Button - right after Bookmark
+        const interactiveShapeButton = document.createElement("button");
+        interactiveShapeButton.type = "button";
+        interactiveShapeButton.className = "interactive-shape-button";
+        interactiveShapeButton.textContent = "📊 Grafik";
+        interactiveShapeButton.setAttribute(
+          "aria-label",
+          "Insert interactive shape"
+        );
+        toolbar.appendChild(interactiveShapeButton);
+
+        // Store cursor position for modal
+        let savedShapeSelection = null;
+
+        interactiveShapeButton.addEventListener("click", () => {
+          savedShapeSelection = quill.getSelection();
+          setShowInteractiveShapeModal(true);
+        });
 
         const updateSectionLinkOptions = () => {
           const headingElements = Array.from(
@@ -851,6 +1117,56 @@ const ClientEditor = (props) => {
           updateEditorContentRef.current?.(html);
         });
 
+        // Watch for shape position changes (via drag) and trigger save
+        shapePositionObserver = new MutationObserver((mutations) => {
+          mutations.forEach((mutation) => {
+            if (
+              mutation.type === "attributes" &&
+              mutation.target.classList.contains("ql-interactive-shape")
+            ) {
+              const shape = mutation.target;
+              const offsetX = shape.getAttribute("data-offset-x");
+              const offsetY = shape.getAttribute("data-offset-y");
+              console.log("[DEBUG] Shape offset attributes changed:", {
+                offsetX,
+                offsetY,
+                attribute: mutation.attributeName,
+              });
+            }
+          });
+          const html = normalizeEditorHtml(quill.root.innerHTML);
+
+          // Debug: check if data-offset attributes are in the saved HTML
+          if (html.includes("ql-interactive-shape")) {
+            const offsetMatch = html.match(/data-offset-x="([^"]+)"/g);
+            console.log(
+              "[DEBUG] HTML being saved contains offset attributes:",
+              offsetMatch
+            );
+            if (!offsetMatch) {
+              console.warn(
+                "[DEBUG] WARNING: Saved HTML does NOT contain data-offset-x attributes!"
+              );
+              console.log(
+                "[DEBUG] Shape HTML snippet:",
+                html.substring(
+                  html.indexOf("ql-interactive-shape") - 50,
+                  html.indexOf("ql-interactive-shape") + 200
+                )
+              );
+            }
+          }
+
+          lastUserHtmlRef.current = html;
+          updateEditorContentRef.current?.(html);
+        });
+
+        shapePositionObserver.observe(quill.root, {
+          attributes: true,
+          attributeFilter: ["data-offset-x", "data-offset-y"],
+          subtree: true,
+        });
+
         const syncNormalizedContent = () => {
           const normalizedHtml = normalizeEditorHtml(quill.root.innerHTML);
           if (normalizedHtml !== quill.root.innerHTML) {
@@ -863,10 +1179,125 @@ const ClientEditor = (props) => {
         };
 
         quillRef.current = quill;
+
+        // Global drag handlers for interactive shapes
+        dragMouseMoveHandler = (e) => {
+          const draggingShape = quill.root.querySelector(
+            '[data-dragging="true"]'
+          );
+          if (!draggingShape) return;
+
+          const dragStartX =
+            parseInt(draggingShape.getAttribute("data-drag-start-x")) || 0;
+          const dragStartY =
+            parseInt(draggingShape.getAttribute("data-drag-start-y")) || 0;
+          const startOffsetX =
+            parseInt(draggingShape.getAttribute("data-offset-x")) || 0;
+          const startOffsetY =
+            parseInt(draggingShape.getAttribute("data-offset-y")) || 0;
+
+          const deltaX = e.clientX - dragStartX;
+          const deltaY = e.clientY - dragStartY;
+          const newOffsetX = startOffsetX + deltaX;
+          const newOffsetY = startOffsetY + deltaY;
+
+          draggingShape.style.transform = `translate(${newOffsetX}px, ${newOffsetY}px)`;
+          console.log("[DEBUG] Dragging shape:", {
+            deltaX,
+            deltaY,
+            newOffsetX,
+            newOffsetY,
+          });
+        };
+
+        dragMouseUpHandler = () => {
+          const draggingShape = quill.root.querySelector(
+            '[data-dragging="true"]'
+          );
+          if (!draggingShape) return;
+
+          draggingShape.setAttribute("data-dragging", "false");
+          draggingShape.style.opacity = "1";
+
+          // Save the new position
+          const transform = draggingShape.style.transform;
+          const match = transform.match(/translate\((-?\d+)px,\s*(-?\d+)px\)/);
+          if (match) {
+            const offsetX = parseInt(match[1]);
+            const offsetY = parseInt(match[2]);
+            draggingShape.setAttribute("data-offset-x", String(offsetX));
+            draggingShape.setAttribute("data-offset-y", String(offsetY));
+            console.log("[DEBUG] Saved offset:", { offsetX, offsetY });
+          } else {
+            console.log("[DEBUG] Failed to extract transform:", transform);
+          }
+        };
+
+        // Function to setup event listeners on all shape elements
+        // This is called after content is pasted to re-attach listeners to recreated elements
+        const setupShapeEventListeners = () => {
+          const shapes = quill.root.querySelectorAll(".ql-interactive-shape");
+          shapes.forEach((shape) => {
+            // Apply saved offset as transform
+            const offsetX = parseInt(shape.getAttribute("data-offset-x")) || 0;
+            const offsetY = parseInt(shape.getAttribute("data-offset-y")) || 0;
+            if (offsetX !== 0 || offsetY !== 0) {
+              shape.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+              console.log("[DEBUG] Applied transform on shape setup:", {
+                offsetX,
+                offsetY,
+              });
+            }
+
+            // Setup mouseenter listener if not already set
+            if (!shape._shapeListenersSetup) {
+              shape.addEventListener("mouseenter", (e) => {
+                console.log("[DEBUG] MOUSEENTER fired on shape element");
+                const offsetX =
+                  parseInt(shape.getAttribute("data-offset-x")) || 0;
+                const offsetY =
+                  parseInt(shape.getAttribute("data-offset-y")) || 0;
+                const currentTransform = shape.style.transform;
+
+                console.log("[DEBUG MOUSEENTER]", {
+                  currentTransform,
+                  offsetX,
+                  offsetY,
+                });
+
+                if (offsetX !== 0 || offsetY !== 0) {
+                  shape.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+                  console.log("[DEBUG] Reapplied transform on mouseenter");
+                }
+              });
+
+              shape.addEventListener("click", (e) => {
+                console.log(
+                  "[DEBUG] CLICK on shape, offsetX=",
+                  shape.getAttribute("data-offset-x"),
+                  "offsetY=",
+                  shape.getAttribute("data-offset-y")
+                );
+                console.log(
+                  "[DEBUG] Transform before click:",
+                  shape.style.transform
+                );
+              });
+
+              shape._shapeListenersSetup = true;
+              console.log("[DEBUG] Setup event listeners on shape element");
+            }
+          });
+        };
+
+        document.addEventListener("mousemove", dragMouseMoveHandler);
+        document.addEventListener("mouseup", dragMouseUpHandler);
+
         setupTablePropertiesRepositioning();
         // Quill loads asynchronously, so content may have arrived after the first render.
         if (defaultContentRef.current) {
           setHtmlContent(quill, defaultContentRef.current);
+          setupShapeEventListeners();
           applyTableAutoContrast(quill);
           updateSectionLinkOptions();
           syncNormalizedContent();
@@ -878,6 +1309,14 @@ const ClientEditor = (props) => {
     return () => {
       tableFormObserver?.disconnect();
       tableFormObserver = null;
+      shapePositionObserver?.disconnect();
+      shapePositionObserver = null;
+      if (dragMouseMoveHandler) {
+        document.removeEventListener("mousemove", dragMouseMoveHandler);
+      }
+      if (dragMouseUpHandler) {
+        document.removeEventListener("mouseup", dragMouseUpHandler);
+      }
       detachRepositionListeners?.();
       detachRepositionListeners = null;
       if (containerRef.current) {
@@ -904,11 +1343,13 @@ const ClientEditor = (props) => {
     }
 
     setHtmlContent(quill, nextContent);
+    setupShapeEventListeners();
     applyTableAutoContrast(quill);
 
     const html = normalizeEditorHtml(quill.root.innerHTML);
     if (html !== nextContent) {
       setHtmlContent(quill, html);
+      setupShapeEventListeners();
     }
     if (html !== nextContent || html !== lastUserHtmlRef.current) {
       lastUserHtmlRef.current = html;
@@ -919,6 +1360,12 @@ const ClientEditor = (props) => {
   return (
     <div>
       <div ref={containerRef} />
+      {showInteractiveShapeModal && (
+        <InteractiveShapeModal
+          quill={quillRef.current}
+          onClose={() => setShowInteractiveShapeModal(false)}
+        />
+      )}
     </div>
   );
 };

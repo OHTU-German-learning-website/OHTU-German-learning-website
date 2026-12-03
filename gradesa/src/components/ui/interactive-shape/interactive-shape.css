@@ -1,0 +1,38 @@
+.interactive-shape {
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+}
+
+/* Hide resize handles for interactive shapes in the editor */
+.ql-interactive-shape {
+  pointer-events: auto;
+}
+
+.ql-interactive-shape .ql-resize-handle {
+  display: none !important;
+}
+
+/* Ensure images in shapes maintain quality */
+.interactive-shape img {
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: crisp-edges;
+}
+
+/* Responsive sizing */
+@media (max-width: 768px) {
+  .interactive-shape {
+    min-width: 60px;
+    min-height: 60px;
+  }
+}
+
+/* Accessibility */
+.interactive-shape:focus {
+  outline: 2px solid var(--primary1);
+  outline-offset: 2px;
+}
+
+.interactive-shape:focus:not(:focus-visible) {
+  outline: none;
+}
