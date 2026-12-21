@@ -13,7 +13,7 @@ To be able to use the container-based development environment, you need to be ab
 ### For Linux
 
 - If you are using a **Cubbli laptop** with version 22.04 or older, setting up rootless docker is recommended (because podman-compose can't be installed on Ubuntu 22.04 or older). Instructions [here](https://version.helsinki.fi/cubbli/cubbli-help/-/wikis/Docker). In addition to the cubbli-docker package you need to install docker-compose with `$ sudo apt install docker-compose`.
-- If you are using anything else, podman is recommended. Install with `$ sudo apt install podman podman-compose`. 
+- If you are using anything else, podman is recommended. Install with `$ sudo apt install podman podman-compose`.
 
 ### For Windows & MacOS
 
